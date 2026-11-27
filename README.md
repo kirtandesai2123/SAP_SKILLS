@@ -6,6 +6,7 @@ Portable, reusable Antigravity skills for SAP CAP, ABAP RAP, SAP BTP Cloud Found
 
 | Skill | Purpose | Entry Point |
 | :--- | :--- | :--- |
+| **`sap-btp-admin-trial-setup`** | Automated SAP BTP Trial subaccount, Cloud Foundry org/space, entitlements, services & roles | [SKILL.md](./.agents/skills/sap-btp-admin-trial-setup/SKILL.md) |
 | **`sap-btp-cap-cicd`** | SAP CAP Node.js CI/CD, `mta.yaml`, Cloud Foundry routing, Fiori previews, HANA CDS views | [SKILL.md](./.agents/skills/sap-btp-cap-cicd/SKILL.md) |
 | **`sap-btp-devops-rap`** | ABAP RAP invariants, Fiori Elements offline resilience, CF deployment, BTP CI/CD, macOS VS Code ADT MCP | [SKILL.md](./.agents/skills/sap-btp-devops-rap/SKILL.md) |
 | **`sap-s4-rap-file-ingestion`** | Interactive CSV/TSV-to-S/4HANA ingestion (ABAP RAP or standard OData APIs + CF middleware + CI/CD) | [SKILL.md](./.agents/skills/sap-s4-rap-file-ingestion/SKILL.md) |
