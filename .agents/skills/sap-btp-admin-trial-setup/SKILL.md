@@ -1,121 +1,91 @@
 ---
 name: sap-btp-admin-trial-setup
 description: >-
-  Reusable SAP BTP administration skill to automate setting up and verifying an
-  SAP BTP Trial account and subaccount via the btp CLI and Cloud Foundry (cf)
-  CLI (subaccount provisioning, Cloud Foundry org/space creation, trial
-  entitlements, SaaS subscriptions, core service instances, and role
-  assignments). Activate when the user asks to set up, initialize, repair, or
-  automate an SAP BTP Trial cockpit account, subaccount, Cloud Foundry runtime,
-  or trial services.
+  Reusable prompt-based SAP BTP administration skill that interactively asks for
+  BTP credentials (email and password or SSO), region, and activation scope,
+  then automates setting up an SAP BTP Trial subaccount, Cloud Foundry
+  org/space, available SaaS subscriptions, core service instances, and role
+  assignments via the btp CLI and cf CLI. Activate when the user asks to set up,
+  initialize, repair, or activate services/subscriptions in an SAP BTP Trial
+  cockpit account.
 ---
 
-# SAP BTP Admin: Trial Cockpit Setup Automation
+# SAP BTP Admin: Prompt-Based Trial Cockpit Setup
 
-Automates SAP BTP Trial subaccount, Cloud Foundry environment, entitlement, SaaS subscription, service instance, and role setup using the official `btp` CLI and `cf` CLI (with browser-assisted fallback only for initial SAP Trial registration/Boosters).
+Automates SAP BTP Trial provisioning using the `btp` CLI and `cf` CLI. **Always start with the interactive intake below—never guess credentials, region, or scope.**
 
-## Mandatory Pre-Flight & Intake
+## Mandatory Prompt-Based Intake (Ask in Order)
 
-Before running provisioning commands, collect or confirm:
+When this skill is activated, **do not run provisioning commands first**. Ask the user step by step:
 
-1. **Account Status**:
-   - **Initial Trial Sign-Up Prerequisite**: If the user has never activated a BTP Trial global account at `https://account.hanatrial.ondemand.com`, they must complete the browser sign-up / phone verification and accept Trial Terms once (never bypass CAPTCHA/phone verification).
-   - Once the Trial Global Account exists, `btp` CLI automates everything below.
-2. **Target Parameters**:
-   - **Region** (e.g. `us10`, `eu10`, `ap21` — verify via `btp list accounts/available-region`)
-   - **Subaccount Name / Mode**: Use existing `trial` subaccount *(default on BTP Trial)* or create a new subaccount (`<display-name>`, `<subdomain>`)
-   - **Cloud Foundry Org & Space**: `<cf-org-name>` and `<cf-space>` (e.g. `dev`)
-   - **Admin / Developer User Email**: `<btp-user-email>`
-   - **Workload Add-ons**:
-     - **Core CF Integration** *(default)*: Cloud Foundry runtime, `destination` (`lite`), `connectivity` (`lite`), `xsuaa` (`application`)
-     - **Database / CAP**: `hana-cloud` (`hana-free`) + `hana` (`hdi-shared`)
-     - **Tools / CI/CD**: SAP Business Application Studio (`sapappstudio`), SAP Continuous Integration and Delivery (`cicd-app`), SAP Build Work Zone (`build-workzone-standard`)
-     - **ABAP Trial (`TRL`)**: Trigger via **BTP Cockpit → Trial Home → Boosters → "Prepare an Account for ABAP Trial"** (required because `Web Access for ABAP` is provisioned by the booster on Trial).
+### Step 1: Ask for Email, Authentication & Account Status
+Ask the user for:
+1. **SAP BTP User Email** (e.g. `user@example.com`).
+2. **Authentication Choice & Password**:
+   - Ask for their **SAP BTP Password** (used only transiently in-memory for `btp login` / `cf login` and **never** written to disk, scripts, or Git), **OR** confirm if they prefer **SSO (`--sso`)** browser login (recommended if 2FA is enabled).
+   - Optional: **Global Account Subdomain** (if they have multiple global accounts).
+3. **Initial Trial Registration Check**:
+   - Confirm whether they have already clicked **"Start Your Trial"** and completed one-time phone/terms verification at `https://account.hanatrial.ondemand.com`. *(If not, instruct them to complete that browser step first—never attempt to bypass registration/phone/CAPTCHA gates.)*
+
+### Step 2: Ask for Region, Subaccount & Cloud Foundry Target
+Confirm or ask for:
+- **Trial Region**: e.g. `us10` (US East), `eu10` (Frankfurt), `ap21` (Singapore).
+- **Subaccount**: Use existing `trial` subaccount *(default)* or create a new subaccount (`--display-name`, `--subdomain`).
+- **Cloud Foundry Org & Space**: `<cf-org-name>` (auto-detected if CF environment already exists) and working space (default `dev`).
+
+### Step 3: Ask for Activation Scope (All Available vs. Selective)
+Ask the user whether to:
+1. **Activate ALL Available Trial Subscriptions & Core Instances (`--activate-all`)**:
+   - Discovers every available SaaS application in `btp --format json list accounts/subscription` and subscribes to all unsubscribed apps.
+   - Provisions Cloud Foundry runtime + core CF service instances (`destination` `lite`, `connectivity` `lite`, `html5-apps-repo` `app-host`, `xsuaa` `application`, `hana` `hdi-shared` where entitled) and assigns matching admin/developer role collections to the user's email.
+   - Flags any Trial services requiring Cockpit Boosters or interactive DB parameters (e.g. `abap-trial` / `Web Access for ABAP` via **"Prepare an Account for ABAP Trial"** Booster, or `hana-cloud` `hana-free` admin password/IP allowlist).
+2. **Selective Setup**:
+   - Pick only specific workloads (e.g. CF Base, CAP + HANA, SAP CI/CD, BAS / Build Work Zone, or ABAP Trial).
 
 ---
 
-## Automated Provisioning Steps (`btp` + `cf`)
+## Execution Workflow (After Intake Is Confirmed)
 
-You can run [setup_btp_trial.sh](./scripts/setup_btp_trial.sh) (supports `--dry-run`) or execute the phases directly:
-
-### Step 1: Authenticate & Target Global Account
-```bash
-btp login --url https://cli.btp.cloud.sap --sso
-btp --format json list accounts/subaccount
-```
-Check `btp --info` to confirm the active Global Account subdomain.
-
-### Step 2: Locate or Create the Trial Subaccount
-- If `trial` subaccount already exists, capture its `guid` (`<SUBACCOUNT_ID>`).
-- Otherwise create one (if global account allows additional subaccounts):
+### 1. Authenticate `btp` CLI
+- With email + password:
   ```bash
-  btp create accounts/subaccount \
-    --display-name "<DISPLAY_NAME>" \
-    --region "<REGION>" \
-    --subdomain "<SUBDOMAIN>" \
-    --wait 10m
+  btp login --url https://cli.btp.cloud.sap --user "<EMAIL>" --password "<PASSWORD>"
   ```
-- Target the subaccount: `btp target --subaccount "<SUBACCOUNT_ID>"`
+  *(If 2FA is enabled on SAP Universal ID, append the TOTP token to the password or use `btp login --url https://cli.btp.cloud.sap --sso`.)*
 
-### Step 3: Verify & Assign Trial Entitlements
-Inspect current entitlements:
+### 2. Run Automated Setup Helper (or Execute Phases Individually)
+Run [setup_btp_trial.sh](./scripts/setup_btp_trial.sh) (supports `--dry-run` and `--activate-all`):
 ```bash
-btp --format json list accounts/entitlement --subaccount "<SUBACCOUNT_ID>"
+# Example with password piped/read interactively or SSO already authenticated:
+./scripts/setup_btp_trial.sh --region "<REGION>" --cf-space "<CF_SPACE>" --user "<EMAIL>" --activate-all
 ```
-Assign any missing service/application plans (see [trial-boosters-and-services.md](./references/trial-boosters-and-services.md) for plan names and `--enable` vs `--amount`):
-```bash
-btp assign accounts/entitlement --to-subaccount "<SUBACCOUNT_ID>" --for-service "<SERVICE>" --plan "<PLAN>" --enable
-# Or for numeric quota plans:
-btp assign accounts/entitlement --to-subaccount "<SUBACCOUNT_ID>" --for-service "<SERVICE>" --plan "<PLAN>" --amount 1
-```
+Or execute each phase explicitly:
+1. **Resolve / Create Subaccount**:
+   `btp --format json list accounts/subaccount` (or `btp create accounts/subaccount --display-name "<NAME>" --region "<REGION>" --subdomain "<SUBDOMAIN>" --wait 10m`).
+2. **Check Entitlements & Assign Missing Plans**:
+   `btp --format json list accounts/entitlement --subaccount "<SUBACCOUNT_ID>"`
+   `btp assign accounts/entitlement --to-subaccount "<SUBACCOUNT_ID>" --for-service "<SERVICE>" --plan "<PLAN>" --enable` *(or `--amount 1` for numeric plans)*.
+3. **Provision Cloud Foundry Org & Space**:
+   `btp create accounts/environment-instance --subaccount "<SUBACCOUNT_ID>" --display-name "<CF_ORG>" --environment cloudfoundry --service cloudfoundry --plan standard --parameters '{"instance_name":"<CF_ORG>"}' --wait 10m`
+   Then authenticate `cf login -a "<CF_API>" -u "<EMAIL>" -p "<PASSWORD>" -o "<CF_ORG>" -s "<CF_SPACE>"` (or `--sso`), creating `<CF_SPACE>` if missing.
+4. **Activate All Available Subscriptions**:
+   Inspect `btp --format json list accounts/subscription --subaccount "<SUBACCOUNT_ID>"` and run:
+   `btp subscribe accounts/subaccount --subaccount "<SUBACCOUNT_ID>" --to-app "<APP_NAME>" --plan "<PLAN>"` for each available app not yet subscribed.
+5. **Create Core CF Service Instances**:
+   `cf create-service destination lite "<prefix>-destination"`
+   `cf create-service connectivity lite "<prefix>-connectivity"`
+   `cf create-service html5-apps-repo app-host "<prefix>-html5-host"`
+   *(And `cf create-service xsuaa application` / `hana hdi-shared` when needed; see [trial-boosters-and-services.md](./references/trial-boosters-and-services.md) for Trial limits and Booster-only services like `abap-trial`.)*
+6. **Assign Role Collections**:
+   `btp assign security/role-collection "Subaccount Administrator" --subaccount "<SUBACCOUNT_ID>" --to-user "<EMAIL>"`
+   `btp assign security/role-collection "Destination Administrator" --subaccount "<SUBACCOUNT_ID>" --to-user "<EMAIL>"`
+   *(Plus `Business_Application_Studio_Developer`, `CICD Service Administrator`, `Launchpad_Admin` if those subscriptions were activated.)*
 
-### Step 4: Provision Cloud Foundry Org & Space
-1. Check existing environment instances:
-   ```bash
-   btp --format json list accounts/environment-instance --subaccount "<SUBACCOUNT_ID>"
-   ```
-2. If no `cloudfoundry` instance exists, create it:
-   ```bash
-   btp create accounts/environment-instance \
-     --subaccount "<SUBACCOUNT_ID>" \
-     --display-name "<CF_DISPLAY_NAME>" \
-     --environment cloudfoundry \
-     --service cloudfoundry \
-     --plan standard \
-     --parameters '{"instance_name":"<CF_ORG_NAME>"}' \
-     --wait 10m
-   ```
-3. Log into CF using the returned `API Endpoint` and create the working space:
-   ```bash
-   cf login -a "<CF_API_URL>" --sso
-   cf create-space "<CF_SPACE>" -o "<CF_ORG_NAME>"
-   cf target -o "<CF_ORG_NAME>" -s "<CF_SPACE>"
-   ```
-
-### Step 5: Create Core CF Services & Subscribe to SaaS Apps
-Create core CF instances in the target space:
-```bash
-cf create-service destination lite "<prefix>-destination"
-cf create-service connectivity lite "<prefix>-connectivity"
-```
-Subscribe to enabled SaaS tools (verify exact app/plan names via `btp list accounts/subscription --subaccount "<SUBACCOUNT_ID>"`):
-```bash
-btp subscribe accounts/subaccount --subaccount "<SUBACCOUNT_ID>" --to-app "<APP_NAME>" --plan "<PLAN>"
-```
-
-### Step 6: Assign User Role Collections
-```bash
-btp assign security/role-collection "Subaccount Administrator" --subaccount "<SUBACCOUNT_ID>" --to-user "<BTP_EMAIL>"
-btp assign security/role-collection "Destination Administrator" --subaccount "<SUBACCOUNT_ID>" --to-user "<BTP_EMAIL>"
-```
-Assign tool-specific collections as needed (e.g. `Business_Application_Studio_Developer`, `CICD Service Administrator`).
-
-### Step 7: Post-Setup Verification & Trial Hygiene
-Run verification checks:
+### 3. Post-Setup Verification
+Verify and summarize live status:
 ```bash
 btp --format json get accounts/subaccount "<SUBACCOUNT_ID>"
+btp list accounts/subscription --subaccount "<SUBACCOUNT_ID>"
 cf stacks
-cf spaces
 cf services
 ```
-For ongoing trial operations (hibernation wake-up, orphaned route cleanup, and `cflinuxfs5` stack checks), see [trial-boosters-and-services.md](./references/trial-boosters-and-services.md).
