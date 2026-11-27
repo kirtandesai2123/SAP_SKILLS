@@ -1,0 +1,15 @@
+general:
+  buildTool: mta
+  gitBranch: main
+
+stages:
+  Build:
+    mtaBuild:
+      buildTarget: CF
+  Release:
+    cloudFoundryDeploy:
+      deployTool: mtaDeployPlugin
+      cloudFoundry:
+        apiEndpoint: "https://api.cf.us10-001.hana.ondemand.com"
+        org: "062d3605trial"
+        space: "dev"

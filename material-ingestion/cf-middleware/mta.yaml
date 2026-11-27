@@ -1,0 +1,41 @@
+_schema-version: '3.1'
+ID: material-ingestion-service
+version: 1.0.0
+description: SAP BTP Cloud Foundry Material Ingestion Service for s4h jaydeep (API_PRODUCT_SRV)
+
+parameters:
+  enable-parallel-deployments: true
+
+modules:
+  - name: material-ingestion-srv
+    type: nodejs
+    path: .
+    parameters:
+      buildpack: nodejs_buildpack
+      memory: 256M
+      disk-quota: 512M
+    properties:
+      NODE_ENV: production
+      NODE_TLS_REJECT_UNAUTHORIZED: "1"
+      SAP_SERVICE_NAME: "API_PRODUCT_SRV"
+      SAP_ENTITY_SET: "A_Product"
+      SAP_KEY_FIELD: "Product"
+      S4HANA_HOST: "https://sapquickaccess.in:8022"
+      S4HANA_CLIENT: "800"
+      S4HANA_USER: "JAYDEEP"
+      BTP_DESTINATION_NAME: "S4H_JAYDEEP_ODATA"
+    requires:
+      - name: material-destination
+      - name: material-connectivity
+
+resources:
+  - name: material-destination
+    type: org.cloudfoundry.managed-service
+    parameters:
+      service: destination
+      service-plan: lite
+  - name: material-connectivity
+    type: org.cloudfoundry.managed-service
+    parameters:
+      service: connectivity
+      service-plan: lite

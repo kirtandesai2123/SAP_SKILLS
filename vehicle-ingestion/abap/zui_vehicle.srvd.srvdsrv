@@ -1,0 +1,4 @@
+@EndUserText.label: 'Service Definition for Vehicle Integration'
+define service ZUI_VEHICLE {
+  expose ZI_VEHICLE as Vehicle;
+}

@@ -1,0 +1,24 @@
+general:
+  gitBranch: main
+
+steps:
+  # Tier 1: SAP S/4HANA ABAP RAP (s4h jaydeep -> QAS) via gCTS
+  gctsExecuteABAPUnitTests:
+    host: "https://<s4h-jaydeep-host>:<port>"
+    client: "800"
+    repository: "<gcts-vehicle-rap-repo>"
+    scope: "LOCAL_OBJECTS"
+
+  gctsDeploy:
+    host: "https://<qas-s4hana-host>:<port>"
+    client: "800"
+    repository: "<gcts-vehicle-rap-repo>"
+
+  # Tier 2: SAP BTP Cloud Foundry Middleware
+  cloudFoundryDeploy:
+    deployTool: cf_native
+    cloudFoundry:
+      apiEndpoint: "https://api.cf.<region>.hana.ondemand.com"
+      org: "<cf-org>"
+      space: "<cf-space>"
+      manifest: "vehicle-ingestion/cf-middleware/manifest.yml"

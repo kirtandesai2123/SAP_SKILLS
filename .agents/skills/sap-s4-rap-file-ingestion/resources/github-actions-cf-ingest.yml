@@ -1,0 +1,64 @@
+name: SAP BTP Cloud Foundry Ingestion CI/CD
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax & parser unit tests
+        run: node --check server.js && npm test --if-present
+
+  deploy-cf:
+    needs: build-and-test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Cloud Foundry CLI v8
+        run: |
+          wget -q -O - https://packages.cloudfoundry.org/debian/cli.cloudfoundry.org.key | sudo gpg --dearmor -o /usr/share/keyrings/cloudfoundry-cli.gpg
+          echo "deb [signed-by=/usr/share/keyrings/cloudfoundry-cli.gpg] https://packages.cloudfoundry.org/debian stable main" | sudo tee /etc/apt/sources.list.d/cloudfoundry-cli.list
+          sudo apt-get update && sudo apt-get install -y cf8-cli
+
+      - name: Authenticate & target CF org/space
+        run: |
+          cf api "${{ secrets.CF_API }}"
+          cf auth "${{ secrets.CF_USERNAME }}" "${{ secrets.CF_PASSWORD }}"
+          cf target -o "${{ secrets.CF_ORG }}" -s "${{ secrets.CF_SPACE }}"
+
+      - name: Push Cloud Foundry app (rolling zero-downtime)
+        run: |
+          cf push --strategy rolling --no-start
+          cf set-env "${{ vars.CF_APP_NAME }}" S4HANA_HOST "${{ secrets.S4HANA_HOST }}"
+          cf set-env "${{ vars.CF_APP_NAME }}" S4HANA_CLIENT "${{ vars.S4HANA_CLIENT }}"
+          cf set-env "${{ vars.CF_APP_NAME }}" S4HANA_USER "${{ secrets.S4HANA_USER }}"
+          cf set-env "${{ vars.CF_APP_NAME }}" S4HANA_PASSWORD "${{ secrets.S4HANA_PASSWORD }}"
+          cf set-env "${{ vars.CF_APP_NAME }}" NODE_TLS_REJECT_UNAUTHORIZED "${{ vars.NODE_TLS_REJECT_UNAUTHORIZED || '1' }}"
+          cf restage "${{ vars.CF_APP_NAME }}"
+
+      - name: Verify S/4HANA OData service & CF health
+        run: |
+          curl -f -s "https://${{ vars.CF_APP_ROUTE }}/health"
+          curl -f -k -s "${{ secrets.S4HANA_HOST }}/sap/opu/odata/sap/${{ vars.SAP_SERVICE_NAME }}/${{ vars.SAP_ENTITY_SET }}?\$top=1&\$format=json&sap-client=${{ vars.S4HANA_CLIENT }}" \
+            -u "${{ secrets.S4HANA_USER }}:${{ secrets.S4HANA_PASSWORD }}" > /dev/null

@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Material Ingestion Console — s4h jaydeep (API_PRODUCT_SRV)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding: 14px 18px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    h1 { margin: 0; font-size: 18px; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    button, .file-btn {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: #334155; }
+    button.success { background: #15803d; }
+    button.mini { padding: 4px 10px; font-size: 12px; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    input[type="file"] { display: none; }
+    .table-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    /* Zero-Scroll Table Architecture */
+    table {
+      table-layout: fixed;
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    th { background: #0f172a; color: var(--muted); font-weight: 600; }
+    .col-chk { width: 38px; text-align: center; }
+    .col-act { width: 72px; text-align: center; }
+    .col-status { width: 112px; }
+    .col-key { width: 13%; font-weight: 600; }
+    .col-sm { width: 7%; }
+    .col-md { width: 11%; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .pill-ok { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+    .pill-err { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+    .pill-wait { background: rgba(148, 163, 184, 0.18); color: var(--muted); }
+    #log {
+      margin-top: 14px;
+      padding: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      max-height: 180px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+    dialog {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      max-width: 640px;
+      width: 90%;
+      padding: 18px;
+    }
+    dialog pre {
+      background: #0f172a;
+      padding: 12px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>SAP S/4HANA Material Ingestion Console</h1>
+      <div class="sub">Target: <strong>s4h jaydeep</strong> (Client 800) · Service: <code>API_PRODUCT_SRV / A_Product</code></div>
+    </div>
+    <div id="summary" class="sub">0 rows loaded</div>
+  </header>
+
+  <div class="toolbar">
+    <label class="file-btn">
+      Upload Material CSV
+      <input id="fileInput" type="file" accept=".csv,.tsv,.txt" />
+    </label>
+    <button id="pushSelectedBtn" class="secondary" disabled>Push Selected</button>
+    <button id="pushAllBtn" disabled>Post All Sequential</button>
+    <button id="querySapBtn" class="success">Query Live SAP DB</button>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th class="col-chk"><input id="selectAll" type="checkbox" /></th>
+          <th class="col-act">Push</th>
+          <th class="col-status">Status</th>
+          <th class="col-key">Product (MATNR)</th>
+          <th class="col-sm">Type</th>
+          <th class="col-sm">Ind</th>
+          <th class="col-sm">UoM</th>
+          <th class="col-sm">Group</th>
+          <th class="col-md">Old ID</th>
+          <th class="col-sm">Gross</th>
+          <th class="col-sm">Net</th>
+          <th class="col-sm">Unit</th>
+          <th class="col-sm">Div</th>
+          <th class="col-md">Hierarchy</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+
+  <div id="log">Ready. Upload your Material CSV to inspect A_Product payloads and push to s4h jaydeep.</div>
+
+  <dialog id="jsonModal">
+    <h3 style="margin-top:0">A_Product OData V2 Payload</h3>
+    <pre id="modalContent"></pre>
+    <button onclick="document.getElementById('jsonModal').close()">Close</button>
+  </dialog>
+
+  <script>
+    let rows = [];
+    const tbody = document.getElementById('tbody');
+    const logEl = document.getElementById('log');
+    const summaryEl = document.getElementById('summary');
+    const pushSelectedBtn = document.getElementById('pushSelectedBtn');
+    const pushAllBtn = document.getElementById('pushAllBtn');
+
+    function log(msg) {
+      logEl.textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + logEl.textContent;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function renderTable() {
+      tbody.innerHTML = rows.map((r, i) => `
+        <tr data-index="${i}">
+          <td class="col-chk"><input type="checkbox" class="row-chk" data-index="${i}" /></td>
+          <td class="col-act"><button class="mini" onclick="pushSingle(${i})">Push</button></td>
+          <td class="col-status" id="status-${i}"><span class="pill pill-wait">PENDING</span></td>
+          <td class="col-key" title="${escapeHtml(r.Product)}" style="cursor:pointer;color:#38bdf8" onclick="inspectRow(${i})">${escapeHtml(r.Product)}</td>
+          <td class="col-sm" title="${escapeHtml(r.ProductType)}">${escapeHtml(r.ProductType)}</td>
+          <td class="col-sm" title="${escapeHtml(r.IndustrySector)}">${escapeHtml(r.IndustrySector)}</td>
+          <td class="col-sm" title="${escapeHtml(r.BaseUnit)}">${escapeHtml(r.BaseUnit)}</td>
+          <td class="col-sm" title="${escapeHtml(r.ProductGroup)}">${escapeHtml(r.ProductGroup)}</td>
+          <td class="col-md" title="${escapeHtml(r.ProductOldID)}">${escapeHtml(r.ProductOldID)}</td>
+          <td class="col-sm" title="${r.GrossWeight}">${r.GrossWeight}</td>
+          <td class="col-sm" title="${r.NetWeight}">${r.NetWeight}</td>
+          <td class="col-sm" title="${escapeHtml(r.WeightUnit)}">${escapeHtml(r.WeightUnit)}</td>
+          <td class="col-sm" title="${escapeHtml(r.Division)}">${escapeHtml(r.Division)}</td>
+          <td class="col-md" title="${escapeHtml(r.ProductHierarchy)}">${escapeHtml(r.ProductHierarchy)}</td>
+        </tr>
+      `).join('');
+      summaryEl.textContent = `${rows.length} rows loaded`;
+      pushSelectedBtn.disabled = rows.length === 0;
+      pushAllBtn.disabled = rows.length === 0;
+    }
+
+    function inspectRow(index) {
+      document.getElementById('modalContent').textContent = JSON.stringify(rows[index], null, 2);
+      document.getElementById('jsonModal').showModal();
+    }
+
+    async function pushSingle(index) {
+      const statusCell = document.getElementById(`status-${index}`);
+      statusCell.innerHTML = '<span class="pill pill-wait">PUSHING</span>';
+      try {
+        const res = await fetch('/api/post-record', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload: rows[index] })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        statusCell.innerHTML = `<span class="pill pill-ok" title="${escapeHtml(data.action)}">${res.status} ${data.action}</span>`;
+        log(`OK [${res.status} ${data.action}] ${rows[index].Product}`);
+      } catch (err) {
+        statusCell.innerHTML = `<span class="pill pill-err" title="${escapeHtml(err.message)}">ERROR</span>`;
+        log(`ERR ${rows[index].Product}: ${err.message}`);
+      }
+    }
+
+    document.getElementById('fileInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/parse', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) return log(`Parse error: ${data.error}`);
+      rows = data.rows || [];
+      renderTable();
+      log(`Parsed ${rows.length} normalized A_Product records from ${file.name}.`);
+    });
+
+    document.getElementById('selectAll').addEventListener('change', (e) => {
+      document.querySelectorAll('.row-chk').forEach(cb => { cb.checked = e.target.checked; });
+    });
+
+    pushSelectedBtn.addEventListener('click', async () => {
+      const indices = [...document.querySelectorAll('.row-chk:checked')].map(cb => Number(cb.dataset.index));
+      for (const idx of indices) await pushSingle(idx);
+    });
+
+    pushAllBtn.addEventListener('click', async () => {
+      for (let i = 0; i < rows.length; i++) await pushSingle(i);
+    });
+
+    document.getElementById('querySapBtn').addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/sap-records');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        document.getElementById('modalContent').textContent = JSON.stringify(data, null, 2);
+        document.getElementById('jsonModal').showModal();
+        log(`Live SAP DB query returned ${data.count} record(s) from API_PRODUCT_SRV/A_Product.`);
+      } catch (err) {
+        log(`Live SAP DB query failed: ${err.message}`);
+      }
+    });
+  </script>
+</body>
+</html>

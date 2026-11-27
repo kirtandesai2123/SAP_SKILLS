@@ -1,0 +1,19 @@
+---
+applications:
+  - name: material-ingestion-service
+    memory: 256M
+    disk_quota: 512M
+    stack: cflinuxfs5
+    buildpack: nodejs_buildpack
+    command: node server.js
+    random-route: true
+    env:
+      NODE_ENV: production
+      NODE_TLS_REJECT_UNAUTHORIZED: "0" # Set to "1" in production with formal CA
+      SAP_SERVICE_NAME: "API_PRODUCT_SRV"
+      SAP_ENTITY_SET: "A_Product"
+      SAP_KEY_FIELD: "Product"
+      S4HANA_HOST: "https://sapquickaccess.in:8022"
+      S4HANA_CLIENT: "800"
+      S4HANA_USER: "JAYDEEP"
+      # Set S4HANA_PASSWORD securely via `cf set-env` or BTP Destination Service (`S4H_JAYDEEP_ODATA`)

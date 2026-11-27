@@ -1,0 +1,74 @@
+name: SAP BTP Cloud Foundry Vehicle Ingestion CI/CD
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'vehicle-ingestion/cf-middleware/**'
+      - '.github/workflows/sap-vehicle-ingestion-cicd.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'vehicle-ingestion/cf-middleware/**'
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: vehicle-ingestion/cf-middleware
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: vehicle-ingestion/cf-middleware/package-lock.json
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Syntax & unit tests
+        run: node --check server.js && npm test
+
+  deploy-cf:
+    needs: build-and-test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Cloud Foundry CLI v8
+        run: |
+          wget -q -O - https://packages.cloudfoundry.org/debian/cli.cloudfoundry.org.key | sudo gpg --dearmor -o /usr/share/keyrings/cloudfoundry-cli.gpg
+          echo "deb [signed-by=/usr/share/keyrings/cloudfoundry-cli.gpg] https://packages.cloudfoundry.org/debian stable main" | sudo tee /etc/apt/sources.list.d/cloudfoundry-cli.list
+          sudo apt-get update && sudo apt-get install -y cf8-cli
+
+      - name: Authenticate & target CF org/space
+        run: |
+          cf api "${{ secrets.CF_API }}"
+          cf auth "${{ secrets.CF_USERNAME }}" "${{ secrets.CF_PASSWORD }}"
+          cf target -o "${{ secrets.CF_ORG }}" -s "${{ secrets.CF_SPACE }}"
+
+      - name: Push Cloud Foundry app (rolling zero-downtime)
+        run: |
+          cf push --strategy rolling --no-start
+          cf set-env vehicle-ingestion-service S4HANA_HOST "${{ secrets.S4HANA_HOST }}"
+          cf set-env vehicle-ingestion-service S4HANA_CLIENT "${{ vars.S4HANA_CLIENT || '800' }}"
+          cf set-env vehicle-ingestion-service S4HANA_USER "${{ secrets.S4HANA_USER }}"
+          cf set-env vehicle-ingestion-service S4HANA_PASSWORD "${{ secrets.S4HANA_PASSWORD }}"
+          cf set-env vehicle-ingestion-service NODE_TLS_REJECT_UNAUTHORIZED "${{ vars.NODE_TLS_REJECT_UNAUTHORIZED || '1' }}"
+          cf restage vehicle-ingestion-service
+
+      - name: Verify s4h jaydeep OData & CF health
+        run: |
+          curl -f -s "https://${{ vars.CF_APP_ROUTE }}/health"
+          curl -f -k -s "${{ secrets.S4HANA_HOST }}/sap/opu/odata/sap/ZUI_VEHICLE_O2/Vehicle?\$top=1&\$format=json&sap-client=${{ vars.S4HANA_CLIENT || '800' }}" \
+            -u "${{ secrets.S4HANA_USER }}:${{ secrets.S4HANA_PASSWORD }}" > /dev/null

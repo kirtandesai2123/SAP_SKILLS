@@ -1,0 +1,32 @@
+{
+  "profiles": {
+    "example_s4h_dev": {
+      "displayName": "S4H Development",
+      "sid": "S4H",
+      "adtDestinationId": "S4H_100_USER_EN",
+      "platform": "SAP S/4HANA 2022 (On-Premise / PCE)",
+      "defaultClient": "100",
+      "host": "https://<s4hana-host>:<port>",
+      "rfcHost": "<s4hana-app-server>",
+      "rfcSysNr": "00",
+      "rfcGatewayPort": "sapgw00",
+      "defaultUser": "<sap-technical-user>",
+      "connectivityMode": "direct_https_or_btp_destination",
+      "btpDestinationName": "<BTP_DESTINATION_NAME>",
+      "cloudConnector": {
+        "localInstallDir": "<path-to-scc>",
+        "uiUrl": "https://localhost:8443",
+        "subaccountLandscape": "cf.<region>.hana.ondemand.com"
+      },
+      "cloudFoundryTarget": {
+        "api": "https://api.cf.<region>.hana.ondemand.com",
+        "org": "<cf-org>",
+        "space": "<cf-space>",
+        "stack": "cflinuxfs5"
+      },
+      "serviceNamespacePrefix": "ZUI_",
+      "bindingSuffix": "_O2",
+      "notes": "Copy to ~/.config/sap-skills/system-profiles.json and customize for your environment. Never store passwords here."
+    }
+  }
+}

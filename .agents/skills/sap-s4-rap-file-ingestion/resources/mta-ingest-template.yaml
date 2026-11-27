@@ -1,0 +1,42 @@
+_schema-version: '3.1'
+ID: <entity>-ingestion-service
+version: 1.0.0
+description: SAP BTP Cloud Foundry Ingestion Microservice for SAP S/4HANA
+
+parameters:
+  enable-parallel-deployments: true
+
+modules:
+  - name: <entity>-ingestion-srv
+    type: nodejs
+    path: .
+    parameters:
+      buildpack: nodejs_buildpack
+      stack: cflinuxfs5
+      memory: 256M
+      disk_quota: 512M
+    properties:
+      NODE_ENV: production
+      NODE_TLS_REJECT_UNAUTHORIZED: "1"
+      SAP_SERVICE_NAME: "<SERVICE_NAME>"
+      SAP_ENTITY_SET: "<ENTITY_SET>"
+      SAP_KEY_FIELD: "<KEY_FIELD>"
+      S4HANA_HOST: "https://<s4hana-host>:<port>"
+      S4HANA_CLIENT: "<sap-client>"
+      S4HANA_USER: "<sap-user>"
+      BTP_DESTINATION_NAME: "<btp-destination-name>"
+    requires:
+      - name: <entity>-destination
+      - name: <entity>-connectivity
+
+resources:
+  - name: <entity>-destination
+    type: org.cloudfoundry.managed-service
+    parameters:
+      service: destination
+      service-plan: lite
+  - name: <entity>-connectivity
+    type: org.cloudfoundry.managed-service
+    parameters:
+      service: connectivity
+      service-plan: lite

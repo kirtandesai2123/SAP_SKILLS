@@ -1,0 +1,33 @@
+managed;
+
+define behavior for ZI_VEHICLE alias Vehicle
+persistent table zvehicle
+lock master
+{
+  create;
+  update;
+  delete;
+
+  field ( mandatory ) ModelName;
+  field ( readonly ) CreatedBy, CreatedAt, LastChangedBy, LastChangedAt;
+
+  mapping for zvehicle
+  {
+    ModelName     = model_name;
+    Mpg           = mpg;
+    Cyl           = cyl;
+    Disp          = disp;
+    Hp            = hp;
+    Drat          = drat;
+    Wt            = wt;
+    Qsec          = qsec;
+    Vs            = vs;
+    Am            = am;
+    Gear          = gear;
+    Carb          = carb;
+    CreatedBy     = created_by;
+    CreatedAt     = created_at;
+    LastChangedBy = last_changed_by;
+    LastChangedAt = last_changed_at;
+  }
+}
