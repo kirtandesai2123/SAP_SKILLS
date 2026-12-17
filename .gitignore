@@ -4,3 +4,17 @@ mta_archives/
 .DS_Store
 __pycache__/
 *.pyc
+
+# Secret & credential hygiene (added by secrets-remediation)
+.env.*
+!.env.example
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*service-account*.json
+*.db
+*.sqlite
