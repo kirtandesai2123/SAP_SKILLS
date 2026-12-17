@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Inspect a CSV/TSV/delimited input file and suggest 1:1 ABAP RAP & JS field mappings."""
+"""Inspect a CSV/TSV/delimited input file and emit JSON schema + short summary."""
 
+import argparse
 import csv
 import json
 import re
@@ -29,15 +30,10 @@ def infer_abap_type(values: list[str]) -> tuple[str, int | None]:
         return "abap.char(100)", 100
 
     max_len = max(len(v) for v in non_empty)
-    has_newline = any("\n" in v or "\r" in v for v in non_empty)
-    if has_newline or max_len > 255:
+    if any("\n" in v or "\r" in v for v in non_empty) or max_len > 255:
         return "abap.string(0)", None
 
-    # Preserve codes with leading zeros (e.g. "00", "0010000100") as char
-    has_leading_zero_code = any(
-        re.fullmatch(r"0\d+", v) for v in non_empty
-    )
-    if has_leading_zero_code:
+    if any(re.fullmatch(r"0\d+", v) for v in non_empty):
         for bucket in (10, 20, 30, 50, 100, 255):
             if max_len <= bucket:
                 return f"abap.char({bucket})", bucket
@@ -65,10 +61,12 @@ def infer_abap_type(values: list[str]) -> tuple[str, int | None]:
     return "abap.string(0)", None
 
 
-def inspect_file(path_str: str) -> dict:
+def inspect_file(path_str: str) -> tuple[dict, int]:
     path = Path(path_str).expanduser().resolve()
-    raw = path.read_bytes()
+    if not path.is_file():
+        return {"status": "ERROR", "message": f"Input file not found: {path}"}, 2
 
+    raw = path.read_bytes()
     encoding = "utf-8-sig"
     try:
         text = raw.decode(encoding)
@@ -90,6 +88,9 @@ def inspect_file(path_str: str) -> dict:
         if i >= 200:
             break
 
+    if not headers or not rows:
+        return {"status": "FINDINGS", "file": str(path), "message": "CSV has missing headers or zero data rows."}, 1
+
     columns = []
     for idx, h in enumerate(headers):
         vals = [r.get(h, "") for r in rows]
@@ -106,17 +107,30 @@ def inspect_file(path_str: str) -> dict:
 
     stem = re.sub(r"[^a-zA-Z0-9]+", "_", path.stem).strip("_").upper() or "INGEST"
     return {
+        "status": "PASS",
         "file": str(path),
         "encoding": encoding,
         "delimiter": repr(dialect.delimiter),
         "sampledRows": len(rows),
         "suggestedEntity": stem[:15],
         "columns": columns,
-    }
+        "summary": f"Inspected {len(rows)} row(s), {len(columns)} column(s), suggested entity {stem[:15]}.",
+    }, 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Inspect a CSV/TSV file and propose 1:1 ABAP RAP / OData mappings.")
+    parser.add_argument("target", help="Path to CSV/TSV input file")
+    parser.add_argument("--format", choices=("json", "text"), default="json", help="Output format (default: json)")
+    args = parser.parse_args()
+
+    result, code = inspect_file(args.target)
+    if args.format == "json":
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"[{result.get('status')}] {result.get('summary', result.get('message', ''))}")
+    sys.exit(code)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: inspect_input_file.py <path-to-csv-or-tsv>", file=sys.stderr)
-        sys.exit(1)
-    print(json.dumps(inspect_file(sys.argv[1]), indent=2))
+    main()

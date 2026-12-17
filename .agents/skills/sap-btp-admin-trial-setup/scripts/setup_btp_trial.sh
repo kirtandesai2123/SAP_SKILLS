@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Idempotent SAP BTP Trial Subaccount, Subscriptions & Cloud Foundry Setup Helper
-# Never writes passwords to disk. Uses BTP_PASSWORD / CF_PASSWORD env vars or interactive prompt if --user is passed.
+# Exit codes: 0 = pass, 1 = findings/action needed, 2 = missing tool or execution error
 
+TARGET_PATH="."
 REGION="us10"
 SUBACCOUNT_ID=""
 SUBACCOUNT_NAME="trial"
@@ -14,11 +15,13 @@ PREFIX="trial"
 BTP_USER=""
 ACTIVATE_ALL=false
 DRY_RUN=false
+JSON_OUT=false
 
 usage() {
   cat <<EOF
-Usage: $0 [OPTIONS]
-  --user <email>               SAP BTP user email (optional; uses active btp session if omitted)
+Usage: $0 [TARGET_PATH] [OPTIONS]
+  TARGET_PATH                  Optional workspace/project path (default: .)
+  --user <email>               SAP BTP user email (uses active btp session if omitted)
   --region <region>            BTP Trial region (default: us10)
   --subaccount-id <guid>       Existing subaccount GUID (auto-discovers 'trial' if omitted)
   --display-name <name>        Subaccount display name if creating new (default: trial)
@@ -27,10 +30,16 @@ Usage: $0 [OPTIONS]
   --cf-space <name>            Cloud Foundry space name (default: dev)
   --prefix <name>              Prefix for core service instances (default: trial)
   --activate-all               Subscribe to all available Trial apps & create core CF instances
+  --json                       Emit structured JSON summary
   --dry-run                    Print commands without executing changes
   -h, --help                   Show this help message
 EOF
 }
+
+if [[ $# -gt 0 && ! "$1" =~ ^- ]]; then
+  TARGET_PATH="$1"
+  shift
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -43,10 +52,24 @@ while [[ $# -gt 0 ]]; do
     --cf-space) CF_SPACE="$2"; shift 2 ;;
     --prefix) PREFIX="$2"; shift 2 ;;
     --activate-all) ACTIVATE_ALL=true; shift ;;
+    --json) JSON_OUT=true; shift ;;
     --dry-run) DRY_RUN=true; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) echo "Unknown argument: $1" >&2; usage; exit 1 ;;
+    *) echo "Unknown argument: $1" >&2; usage; exit 2 ;;
   esac
+done
+
+[[ -d "$TARGET_PATH" ]] || { echo "Target path not found: $TARGET_PATH" >&2; exit 2; }
+
+for req in btp cf python3; do
+  if ! command -v "$req" >/dev/null 2>&1; then
+    if [[ "$JSON_OUT" == "true" ]]; then
+      printf '{"status":"UNVERIFIED","tool":"TOOL_MISSING:%s","target":"%s"}\n' "$req" "$TARGET_PATH"
+    else
+      echo "TOOL_MISSING: $req not found in PATH (status: UNVERIFIED)" >&2
+    fi
+    exit 2
+  fi
 done
 
 run_cmd() {
@@ -58,13 +81,14 @@ run_cmd() {
   fi
 }
 
-command -v btp >/dev/null 2>&1 || { echo "btp CLI not found in PATH" >&2; exit 1; }
-command -v cf >/dev/null 2>&1 || { echo "cf CLI not found in PATH" >&2; exit 1; }
-command -v python3 >/dev/null 2>&1 || { echo "python3 not found in PATH" >&2; exit 1; }
-
 if [[ "$DRY_RUN" == "true" ]]; then
   TARGET_SA="${SUBACCOUNT_ID:-<discovered-subaccount-guid>}"
   ORG_NAME="${CF_ORG:-<cf-org-name>}"
+  if [[ "$JSON_OUT" == "true" ]]; then
+    printf '{"status":"PASS","mode":"dry-run","target":"%s","region":"%s","cf_space":"%s","activate_all":%s}\n' \
+      "$TARGET_PATH" "$REGION" "$CF_SPACE" "$ACTIVATE_ALL"
+    exit 0
+  fi
   [[ -n "$BTP_USER" ]] && echo "[dry-run] btp login --url https://cli.btp.cloud.sap --user $BTP_USER --password <hidden>"
   echo "[dry-run] btp --format json list accounts/subaccount"
   run_cmd btp target --subaccount "$TARGET_SA"
@@ -82,7 +106,6 @@ if [[ "$DRY_RUN" == "true" ]]; then
   exit 0
 fi
 
-# 1. Authenticate btp CLI if --user was provided
 if [[ -n "$BTP_USER" ]]; then
   if [[ -z "${BTP_PASSWORD:-}" ]]; then
     read -r -s -p "Enter SAP BTP Password for $BTP_USER (leave empty for SSO): " BTP_PASSWORD
@@ -125,11 +148,9 @@ for sa in items:
 ' "$SUBDOMAIN" <<< "$SUBACCOUNTS_JSON")"
 fi
 
-[[ -n "$SUBACCOUNT_ID" ]] || { echo "Failed to resolve subaccount GUID." >&2; exit 1; }
-echo "Target Subaccount GUID: $SUBACCOUNT_ID"
+[[ -n "$SUBACCOUNT_ID" ]] || { echo "Failed to resolve subaccount GUID." >&2; exit 2; }
 run_cmd btp target --subaccount "$SUBACCOUNT_ID"
 
-# 2. Ensure Cloud Foundry environment instance
 ENVS_JSON="$(btp --format json list accounts/environment-instance --subaccount "$SUBACCOUNT_ID")"
 CF_INFO="$(python3 -c '
 import json, sys
@@ -170,7 +191,6 @@ for env in items:
   CF_API="$(echo "$CF_INFO" | awk '{print $2}')"
 fi
 
-# 3. Activate all available SaaS subscriptions if --activate-all
 if [[ "$ACTIVATE_ALL" == "true" ]]; then
   SUBS_JSON="$(btp --format json list accounts/subscription --subaccount "$SUBACCOUNT_ID")"
   python3 -c '
@@ -186,20 +206,18 @@ for app in items:
 ' <<< "$SUBS_JSON" | while IFS=$'\t' read -r app_name plan_name; do
     echo "Subscribing to $app_name (plan: ${plan_name:-default})..."
     if [[ -n "$plan_name" ]]; then
-      btp subscribe accounts/subaccount --subaccount "$SUBACCOUNT_ID" --to-app "$app_name" --plan "$plan_name" || echo "WARN: Failed or requires Booster/params: $app_name"
+      btp subscribe accounts/subaccount --subaccount "$SUBACCOUNT_ID" --to-app "$app_name" --plan "$plan_name" || echo "WARN: Requires Booster or params: $app_name"
     else
-      btp subscribe accounts/subaccount --subaccount "$SUBACCOUNT_ID" --to-app "$app_name" || echo "WARN: Failed or requires Booster/params: $app_name"
+      btp subscribe accounts/subaccount --subaccount "$SUBACCOUNT_ID" --to-app "$app_name" || echo "WARN: Requires Booster or params: $app_name"
     fi
   done
 fi
 
-# 4. Log into CF & create core space + instances
-echo "Cloud Foundry Org: $EXISTING_ORG | API: $CF_API"
 if [[ -n "$BTP_USER" && -n "${BTP_PASSWORD:-}" ]]; then
   cf login -a "$CF_API" -u "$BTP_USER" -p "$BTP_PASSWORD" -o "$EXISTING_ORG" || true
 elif ! cf target >/dev/null 2>&1; then
   echo "Run: cf login -a \"$CF_API\" -o \"$EXISTING_ORG\" --sso"
-  exit 0
+  exit 1
 fi
 
 cf target -o "$EXISTING_ORG" >/dev/null 2>&1 || true
@@ -214,16 +232,17 @@ fi
 if ! cf service "${PREFIX}-connectivity" >/dev/null 2>&1; then
   run_cmd cf create-service connectivity lite "${PREFIX}-connectivity"
 fi
-if [[ "$ACTIVATE_ALL" == "true" ]]; then
-  if ! cf service "${PREFIX}-html5-host" >/dev/null 2>&1; then
-    run_cmd cf create-service html5-apps-repo app-host "${PREFIX}-html5-host" || true
-  fi
+if [[ "$ACTIVATE_ALL" == "true" ]] && ! cf service "${PREFIX}-html5-host" >/dev/null 2>&1; then
+  run_cmd cf create-service html5-apps-repo app-host "${PREFIX}-html5-host" || true
 fi
 
-# 5. Assign base admin roles if --user provided
 if [[ -n "$BTP_USER" ]]; then
   btp assign security/role-collection "Subaccount Administrator" --subaccount "$SUBACCOUNT_ID" --to-user "$BTP_USER" || true
   btp assign security/role-collection "Destination Administrator" --subaccount "$SUBACCOUNT_ID" --to-user "$BTP_USER" || true
 fi
 
-echo "BTP Trial setup verified."
+if [[ "$JSON_OUT" == "true" ]]; then
+  printf '{"status":"PASS","subaccount_id":"%s","cf_org":"%s","cf_space":"%s"}\n' "$SUBACCOUNT_ID" "$EXISTING_ORG" "$CF_SPACE"
+else
+  echo "BTP Trial setup verified ($SUBACCOUNT_ID / $EXISTING_ORG / $CF_SPACE)."
+fi
